@@ -144,6 +144,31 @@ const personalExpenseTotalCents = computed(() =>
     0,
   ),
 );
+const historicalPersonalExpenses = computed(() => {
+  const result = new Map();
+  const userId = authStore.user?.id;
+  if (!userId) return result;
+
+  for (const row of settlementExpenseSnapshots.value) {
+    const split = row.expenses?.expense_splits?.find(
+      (item) => item.user_id === userId,
+    );
+    if (!split) continue;
+
+    if (!result.has(row.settlement_id)) {
+      result.set(row.settlement_id, { items: [], totalCents: 0 });
+    }
+    const personalExpenses = result.get(row.settlement_id);
+    const amountCents = Math.round(Number(split.amount) * 100);
+    personalExpenses.items.push({
+      id: row.expense_id,
+      title: row.expenses.title,
+      amountCents,
+    });
+    personalExpenses.totalCents += amountCents;
+  }
+  return result;
+});
 const shareTransfers = computed(() =>
   activeSettlement.value
     ? activeTransfers.value.map((transfer) => ({
@@ -338,7 +363,7 @@ async function loadLedgerData() {
         supabase
           .from("settlement_expenses")
           .select(
-            "settlement_id, expense_id, expenses(title, amount, category)",
+            "settlement_id, expense_id, expenses(title, amount, category, expense_splits(user_id, amount))",
           ),
       ]);
     if (memberResult.error) throw memberResult.error;
@@ -977,6 +1002,55 @@ onMounted(loadLedgerData);
               完成於
               {{ formatDate(settlement.completed_at || settlement.started_at) }}
             </p>
+            <details
+              v-if="authStore.user?.id"
+              class="personal-expenses-disclosure history-personal-expenses"
+            >
+              <summary class="section-row personal-expenses-summary">
+                <span class="personal-expenses-summary-label">
+                  <strong>個人花費預覽</strong>
+                  <small>{{ memberName(authStore.user.id) }}</small>
+                </span>
+                <span class="personal-expenses-summary-total">{{
+                  currency.format(
+                    (historicalPersonalExpenses.get(settlement.id)
+                      ?.totalCents || 0) / 100,
+                  )
+                }}</span>
+                <ChevronDown :size="18" class="personal-expenses-chevron" />
+              </summary>
+              <div class="content-card personal-expenses-card">
+                <p class="personal-expenses-note">
+                  依你在各筆費用中的分攤金額計算，包含他人代墊的費用。
+                </p>
+                <div
+                  v-for="item in historicalPersonalExpenses.get(settlement.id)
+                    ?.items || []"
+                  :key="item.id"
+                  class="personal-expense-row"
+                >
+                  <span>{{ item.title }}</span>
+                  <strong>{{ currency.format(item.amountCents / 100) }}</strong>
+                </div>
+                <p
+                  v-if="
+                    !historicalPersonalExpenses.get(settlement.id)?.items.length
+                  "
+                  class="personal-expenses-empty"
+                >
+                  本輪沒有分攤給你的費用。
+                </p>
+                <div class="personal-expenses-total">
+                  <strong>個人花費合計</strong>
+                  <strong>{{
+                    currency.format(
+                      (historicalPersonalExpenses.get(settlement.id)
+                        ?.totalCents || 0) / 100,
+                    )
+                  }}</strong>
+                </div>
+              </div>
+            </details>
             <div
               v-for="row in settlementExpenseSnapshots.filter(
                 (item) => item.settlement_id === settlement.id,
