@@ -24,6 +24,7 @@ const description = ref("");
 const inviteEmail = ref("");
 const invitationToken = ref("");
 const joinToken = ref("");
+const joinError = ref("");
 const message = ref("");
 const messageIsError = ref(false);
 const isSubmitting = ref(false);
@@ -163,9 +164,10 @@ async function saveLedgerName(ledger) {
 }
 
 async function joinLedger() {
+  joinError.value = "";
   const token = joinToken.value.trim();
   if (!joinTokenPattern.test(token)) {
-    message.value = "請輸入有效的邀請碼。";
+    joinError.value = "請輸入有效的邀請碼。";
     return;
   }
   isSubmitting.value = true;
@@ -177,7 +179,7 @@ async function joinLedger() {
     formMode.value = "";
     await router.replace({ path: "/ledgers" });
   } catch (error) {
-    message.value =
+    joinError.value =
       error.message || "加入帳本失敗。請確認邀請尚未過期，且登入的是受邀信箱。";
   } finally {
     isSubmitting.value = false;
@@ -228,6 +230,7 @@ function selectLedger(ledgerId) {
       @click="
         formMode = formMode === 'join' ? '' : 'join';
         message = '';
+        joinError = '';
       "
     >
       <span class="ledger-action-icon"><ArrowDownToLine :size="19" /></span>
@@ -275,8 +278,12 @@ function selectLedger(ledgerId) {
           autocomplete="off"
           placeholder="輸入朋友提供的邀請碼"
           required
+          @input="joinError = ''"
         />
       </div>
+      <p v-if="joinError" class="ledger-feedback error" role="alert">
+        {{ joinError }}
+      </p>
       <button class="primary-button" :disabled="isSubmitting" type="submit">
         {{ isSubmitting ? "加入中…" : "接受邀請" }}
       </button>
