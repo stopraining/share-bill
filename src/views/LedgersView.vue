@@ -11,20 +11,18 @@ import {
   UsersRound,
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useLedgerStore } from "../stores/ledger";
 
 const ledgerStore = useLedgerStore();
 const authStore = useAuthStore();
-const route = useRoute();
 const router = useRouter();
 const formMode = ref("");
 const ledgerName = ref("");
 const description = ref("");
 const inviteEmail = ref("");
 const invitationToken = ref("");
-const invitationLink = ref("");
 const joinToken = ref("");
 const message = ref("");
 const messageIsError = ref(false);
@@ -39,23 +37,13 @@ const joinTokenPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const activeLedgerName = computed(() => ledgerStore.activeLedger?.name || "");
 
-onMounted(async () => {
-  await ledgerStore.fetchLedgers();
-  const invite =
-    typeof route.query.invite === "string" ? route.query.invite : "";
-  if (invite && joinTokenPattern.test(invite)) {
-    joinToken.value = invite;
-    formMode.value = "join";
-    await joinLedger();
-  }
-});
+onMounted(() => ledgerStore.fetchLedgers());
 
 watch(
   () => ledgerStore.activeLedgerId,
   (id) => {
     if (id) {
       invitationToken.value = "";
-      invitationLink.value = "";
     }
   },
 );
@@ -88,14 +76,12 @@ async function createLedger() {
 async function createInvitation() {
   message.value = "";
   invitationToken.value = "";
-  invitationLink.value = "";
   isSubmitting.value = true;
   try {
     const token = await ledgerStore.inviteMember(inviteEmail.value);
     invitationToken.value = token;
-    invitationLink.value = `${window.location.origin}/ledgers?invite=${encodeURIComponent(token)}`;
     message.value =
-      "邀請連結已建立；請傳給受邀者，對方需使用此電子郵件註冊或登入。";
+      "邀請碼已產生；請將邀請碼提供給受邀者，並使用受邀的電子郵件註冊或登入。";
   } catch (error) {
     message.value = error.message || "建立邀請失敗。";
   } finally {
@@ -105,13 +91,13 @@ async function createInvitation() {
 
 async function copyInvitation() {
   try {
-    await navigator.clipboard.writeText(invitationLink.value);
+    await navigator.clipboard.writeText(invitationToken.value);
     copied.value = true;
     window.setTimeout(() => {
       copied.value = false;
     }, 1800);
   } catch {
-    message.value = "瀏覽器無法自動複製，請手動複製下方連結。";
+    message.value = "瀏覽器無法自動複製，請手動複製下方邀請碼。";
   }
 }
 
@@ -179,7 +165,7 @@ async function saveLedgerName(ledger) {
 async function joinLedger() {
   const token = joinToken.value.trim();
   if (!joinTokenPattern.test(token)) {
-    message.value = "請輸入有效的邀請代碼或完整邀請連結。";
+    message.value = "請輸入有效的邀請碼。";
     return;
   }
   isSubmitting.value = true;
@@ -202,17 +188,6 @@ function selectLedger(ledgerId) {
   ledgerStore.setActiveLedger(ledgerId);
   router.push("/");
 }
-
-function parseInviteInput() {
-  const input = joinToken.value.trim();
-  if (input.includes("invite=")) {
-    try {
-      joinToken.value = new URL(input).searchParams.get("invite") || input;
-    } catch {
-      // Keep the entered text; validation will show a helpful error.
-    }
-  }
-}
 </script>
 
 <template>
@@ -224,7 +199,7 @@ function parseInviteInput() {
   <div class="notice">
     <BookOpen
       :size="17"
-    />建立多個帳本，或透過邀請連結加入朋友的帳本。每個帳本的支出彼此獨立。
+    />建立多個帳本，或使用朋友提供的邀請碼加入帳本。每個帳本的支出彼此獨立。
   </div>
 
   <p v-if="ledgerStore.error" class="ledger-feedback error" role="alert">
@@ -256,10 +231,7 @@ function parseInviteInput() {
       "
     >
       <span class="ledger-action-icon"><ArrowDownToLine :size="19" /></span>
-      <span
-        ><strong>加入帳本</strong
-        ><small>使用朋友傳來的邀請連結或代碼</small></span
-      >
+      <span><strong>加入帳本</strong><small>輸入朋友提供的邀請碼</small></span>
       <ArrowRight :size="17" />
     </button>
   </section>
@@ -294,19 +266,14 @@ function parseInviteInput() {
 
   <section v-if="formMode === 'join'" class="content-card ledger-form">
     <h2>加入朋友的帳本</h2>
-    <form
-      @submit.prevent="
-        parseInviteInput();
-        joinLedger();
-      "
-    >
+    <form @submit.prevent="joinLedger">
       <div class="field">
-        <label for="invite-token">邀請連結或邀請代碼</label>
+        <label for="invite-token">邀請碼</label>
         <input
           id="invite-token"
           v-model="joinToken"
           autocomplete="off"
-          placeholder="貼上朋友傳來的邀請連結"
+          placeholder="輸入朋友提供的邀請碼"
           required
         />
       </div>
@@ -337,17 +304,17 @@ function parseInviteInput() {
         />
       </div>
       <button class="primary-button" :disabled="isSubmitting" type="submit">
-        {{ isSubmitting ? "產生邀請中…" : "產生邀請連結" }}
+        {{ isSubmitting ? "產生邀請碼中…" : "產生邀請碼" }}
       </button>
     </form>
-    <div v-if="invitationLink" class="invite-link-box">
-      <label for="invite-link">邀請連結（僅限受邀信箱使用）</label>
+    <div v-if="invitationToken" class="invite-link-box">
+      <label for="invite-code">邀請碼（僅限受邀信箱使用）</label>
       <div class="invite-copy-row">
-        <input id="invite-link" :value="invitationLink" readonly />
+        <input id="invite-code" :value="invitationToken" readonly />
         <button
           class="icon-button"
           type="button"
-          :aria-label="copied ? '已複製' : '複製邀請連結'"
+          :aria-label="copied ? '已複製' : '複製邀請碼'"
           @click="copyInvitation"
         >
           <Check v-if="copied" :size="17" /><Copy v-else :size="17" />
@@ -364,7 +331,7 @@ function parseInviteInput() {
     <div v-if="ledgerStore.isLoading" class="empty-state">正在載入帳本…</div>
     <div v-else-if="!ledgerStore.ledgers.length" class="empty-state">
       <BookOpen :size="25" />
-      <p>還沒有帳本，建立一個新帳本或使用邀請連結加入吧。</p>
+      <p>還沒有帳本，建立一個新帳本或輸入邀請碼加入吧。</p>
     </div>
     <div v-else class="ledger-list">
       <div
