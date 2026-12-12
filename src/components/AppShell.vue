@@ -79,15 +79,13 @@ const displayName = computed(
     "使用者",
 );
 const memberInitial = computed(() =>
-  (isProfileEditorOpen.value ? profileName.value : displayName.value)
-    .trim()
-    .slice(0, 1)
-    .toUpperCase(),
+  displayName.value.trim().slice(0, 1).toUpperCase(),
 );
-const profileAvatar = computed(() =>
-  isProfileEditorOpen.value
-    ? profileAvatarEmoji.value || memberInitial.value
-    : authStore.user?.user_metadata?.avatar_emoji || memberInitial.value,
+const profileAvatar = computed(
+  () => authStore.user?.user_metadata?.avatar_emoji || memberInitial.value,
+);
+const drawerAvatarUrl = computed(
+  () => authStore.user?.user_metadata?.avatar_url || "",
 );
 const visibleProfileAvatarUrl = computed(
   () =>
@@ -390,11 +388,7 @@ onMounted(() => ledgerStore.fetchLedgers());
 
         <div class="drawer-profile">
           <span class="drawer-avatar" aria-hidden="true">
-            <img
-              v-if="visibleProfileAvatarUrl"
-              :src="visibleProfileAvatarUrl"
-              alt=""
-            />
+            <img v-if="drawerAvatarUrl" :src="drawerAvatarUrl" alt="" />
             <template v-else>{{ profileAvatar }}</template>
           </span>
           <span class="drawer-profile-copy">
