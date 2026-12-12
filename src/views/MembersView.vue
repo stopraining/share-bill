@@ -101,6 +101,7 @@ watch(
   [
     () => authStore.user?.user_metadata?.display_name,
     () => authStore.user?.user_metadata?.avatar_emoji,
+    () => authStore.user?.user_metadata?.avatar_url,
   ],
   loadMembers,
 );
@@ -168,9 +169,10 @@ onMounted(async () => {
         :key="member.user_id"
         class="member-row"
       >
-        <span class="avatar member-avatar" aria-hidden="true">{{
-          memberAvatar(member)
-        }}</span>
+        <span class="avatar member-avatar" aria-hidden="true">
+          <img v-if="member.avatar_url" :src="member.avatar_url" alt="" />
+          <template v-else>{{ memberAvatar(member) }}</template>
+        </span>
         <div class="member-meta">
           <strong>{{
             member.display_name || member.email.split("@")[0]

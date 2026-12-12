@@ -70,6 +70,8 @@ const memberAvatar = (userId) => {
     member?.avatar_emoji || memberName(userId).trim().slice(0, 1).toUpperCase()
   );
 };
+const memberAvatarUrl = (userId) =>
+  memberMap.value.get(userId)?.avatar_url || "";
 const expenses = computed(() => expenseStore.recentExpenses);
 const pendingExpenses = computed(() =>
   expenses.value.filter(
@@ -528,6 +530,7 @@ watch(
   [
     () => authStore.user?.user_metadata?.display_name,
     () => authStore.user?.user_metadata?.avatar_emoji,
+    () => authStore.user?.user_metadata?.avatar_url,
   ],
   loadLedgerData,
 );
@@ -719,9 +722,15 @@ onMounted(loadLedgerData);
         >
           <div class="settlement-transfer-people">
             <span class="transfer-person debtor"
-              ><span class="transfer-avatar" aria-hidden="true">{{
-                memberAvatar(transfer.payer_id)
-              }}</span
+              ><span class="transfer-avatar" aria-hidden="true">
+                <img
+                  v-if="memberAvatarUrl(transfer.payer_id)"
+                  :src="memberAvatarUrl(transfer.payer_id)"
+                  alt=""
+                />
+                <template v-else>{{
+                  memberAvatar(transfer.payer_id)
+                }}</template> </span
               ><strong>{{ memberName(transfer.payer_id) }}</strong></span
             >
             <span class="transfer-direction"
@@ -729,9 +738,15 @@ onMounted(loadLedgerData);
               ><ArrowRight :size="16"
             /></span>
             <span class="transfer-person creditor"
-              ><span class="transfer-avatar" aria-hidden="true">{{
-                memberAvatar(transfer.payee_id)
-              }}</span
+              ><span class="transfer-avatar" aria-hidden="true">
+                <img
+                  v-if="memberAvatarUrl(transfer.payee_id)"
+                  :src="memberAvatarUrl(transfer.payee_id)"
+                  alt=""
+                />
+                <template v-else>{{
+                  memberAvatar(transfer.payee_id)
+                }}</template> </span
               ><strong>{{ memberName(transfer.payee_id) }}</strong></span
             >
           </div>
@@ -841,9 +856,15 @@ onMounted(loadLedgerData);
           class="transfer-card"
         >
           <span class="transfer-person debtor"
-            ><span class="transfer-avatar" aria-hidden="true">{{
-              memberAvatar(transfer.from.user_id)
-            }}</span
+            ><span class="transfer-avatar" aria-hidden="true">
+              <img
+                v-if="memberAvatarUrl(transfer.from.user_id)"
+                :src="memberAvatarUrl(transfer.from.user_id)"
+                alt=""
+              />
+              <template v-else>{{
+                memberAvatar(transfer.from.user_id)
+              }}</template> </span
             ><strong>{{ memberName(transfer.from.user_id) }}</strong></span
           >
           <span class="transfer-direction"
@@ -851,9 +872,15 @@ onMounted(loadLedgerData);
             ><ArrowRight :size="17"
           /></span>
           <span class="transfer-person creditor"
-            ><span class="transfer-avatar" aria-hidden="true">{{
-              memberAvatar(transfer.to.user_id)
-            }}</span
+            ><span class="transfer-avatar" aria-hidden="true">
+              <img
+                v-if="memberAvatarUrl(transfer.to.user_id)"
+                :src="memberAvatarUrl(transfer.to.user_id)"
+                alt=""
+              />
+              <template v-else>{{
+                memberAvatar(transfer.to.user_id)
+              }}</template> </span
             ><strong>{{ memberName(transfer.to.user_id) }}</strong></span
           >
         </article>
@@ -937,9 +964,14 @@ onMounted(loadLedgerData);
           :key="member.user_id"
           class="settlement-balance-row"
         >
-          <span class="transfer-avatar" aria-hidden="true">{{
-            memberAvatar(member.user_id)
-          }}</span>
+          <span class="transfer-avatar" aria-hidden="true">
+            <img
+              v-if="memberAvatarUrl(member.user_id)"
+              :src="memberAvatarUrl(member.user_id)"
+              alt=""
+            />
+            <template v-else>{{ memberAvatar(member.user_id) }}</template>
+          </span>
           <span class="settlement-balance-name"
             ><strong>{{ memberName(member.user_id) }}</strong
             ><small>{{

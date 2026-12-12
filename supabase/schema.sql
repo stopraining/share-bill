@@ -5,11 +5,13 @@ create table if not exists public.users (
   email text unique not null,
   display_name text not null default '',
   avatar_emoji text not null default '',
+  avatar_url text,
   created_at timestamptz not null default now()
 );
 
 alter table public.users
-  add column if not exists avatar_emoji text not null default '';
+  add column if not exists avatar_emoji text not null default '',
+  add column if not exists avatar_url text;
 
 update public.users u
 set avatar_emoji = coalesce(a.raw_user_meta_data ->> 'avatar_emoji', '')
@@ -134,6 +136,7 @@ returns table (
   user_id uuid,
   display_name text,
   avatar_emoji text,
+  avatar_url text,
   email text,
   role text,
   joined_at timestamptz
@@ -152,7 +155,8 @@ begin
   end if;
 
   return query
-  select lm.user_id, u.display_name, u.avatar_emoji, u.email, lm.role, lm.joined_at
+  select lm.user_id, u.display_name, u.avatar_emoji, u.avatar_url,
+    u.email, lm.role, lm.joined_at
   from public.ledger_members lm
   join public.users u on u.id = lm.user_id
   where lm.ledger_id = p_ledger_id

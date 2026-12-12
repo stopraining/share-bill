@@ -11,7 +11,17 @@ import {
   X,
   ReceiptText,
 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import Cropper from "cropperjs";
+import "cropperjs/dist/cropper.css";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { RouterLink, RouterView, useRoute } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useExpenseStore } from "../stores/expense";
@@ -30,6 +40,16 @@ let drawerMemberRequestId = 0;
 const isProfileEditorOpen = ref(false);
 const profileName = ref("");
 const profileAvatarEmoji = ref("");
+const profileAvatarUrl = ref("");
+const croppedAvatarBlob = ref(null);
+const croppedAvatarPreviewUrl = ref("");
+const clearAvatarImage = ref(false);
+const avatarFileInput = ref(null);
+const cropImageElement = ref(null);
+const cropSourceUrl = ref("");
+const isCropDialogOpen = ref(false);
+const isApplyingCrop = ref(false);
+const cropper = shallowRef(null);
 const isSavingProfile = ref(false);
 const profileError = ref("");
 const avatarChoices = [
@@ -69,6 +89,108 @@ const profileAvatar = computed(() =>
     ? profileAvatarEmoji.value || memberInitial.value
     : authStore.user?.user_metadata?.avatar_emoji || memberInitial.value,
 );
+const visibleProfileAvatarUrl = computed(
+  () =>
+    croppedAvatarPreviewUrl.value ||
+    (clearAvatarImage.value
+      ? ""
+      : profileAvatarUrl.value ||
+        authStore.user?.user_metadata?.avatar_url ||
+        ""),
+);
+
+function releaseCropper() {
+  cropper.value?.destroy();
+  cropper.value = null;
+}
+
+function releaseCropSource() {
+  if (cropSourceUrl.value) URL.revokeObjectURL(cropSourceUrl.value);
+  cropSourceUrl.value = "";
+}
+
+function releaseCroppedPreview() {
+  if (croppedAvatarPreviewUrl.value)
+    URL.revokeObjectURL(croppedAvatarPreviewUrl.value);
+  croppedAvatarPreviewUrl.value = "";
+}
+
+async function handleAvatarSelection(event) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    profileError.value = "請選擇 JPG、PNG 或 WebP 圖片。";
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    profileError.value = "圖片大小不可超過 8 MB。";
+    return;
+  }
+
+  profileError.value = "";
+  releaseCropper();
+  releaseCropSource();
+  cropSourceUrl.value = URL.createObjectURL(file);
+  isCropDialogOpen.value = true;
+  await nextTick();
+  if (!cropImageElement.value) return;
+
+  cropper.value = new Cropper(cropImageElement.value, {
+    aspectRatio: 1,
+    viewMode: 1,
+    dragMode: "move",
+    autoCropArea: 1,
+    background: false,
+    guides: true,
+    center: true,
+    responsive: true,
+    checkOrientation: true,
+  });
+}
+
+function closeCropDialog() {
+  isCropDialogOpen.value = false;
+  releaseCropper();
+  releaseCropSource();
+}
+
+async function applyAvatarCrop() {
+  if (!cropper.value || isApplyingCrop.value) return;
+  isApplyingCrop.value = true;
+  try {
+    const canvas = cropper.value.getCroppedCanvas({
+      width: 512,
+      height: 512,
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: "high",
+    });
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.88),
+    );
+    if (!blob) throw new Error("無法裁切此圖片，請換一張圖片再試。");
+    releaseCroppedPreview();
+    croppedAvatarBlob.value = blob;
+    croppedAvatarPreviewUrl.value = URL.createObjectURL(blob);
+    clearAvatarImage.value = false;
+    closeCropDialog();
+  } catch (error) {
+    profileError.value = error.message || "裁切圖片失敗，請再試一次。";
+  } finally {
+    isApplyingCrop.value = false;
+  }
+}
+
+function chooseAvatarEmoji(emoji) {
+  profileAvatarEmoji.value = emoji;
+  croppedAvatarBlob.value = null;
+  releaseCroppedPreview();
+  clearAvatarImage.value = true;
+}
+
+function resetAvatarImage() {
+  chooseAvatarEmoji("");
+}
 
 function openProfileEditor() {
   profileName.value =
@@ -76,6 +198,10 @@ function openProfileEditor() {
     authStore.user?.email?.split("@")[0] ||
     "";
   profileAvatarEmoji.value = authStore.user?.user_metadata?.avatar_emoji || "";
+  profileAvatarUrl.value = authStore.user?.user_metadata?.avatar_url || "";
+  croppedAvatarBlob.value = null;
+  releaseCroppedPreview();
+  clearAvatarImage.value = false;
   profileError.value = "";
   isProfileEditorOpen.value = true;
 }
@@ -83,6 +209,9 @@ function openProfileEditor() {
 function cancelProfileEditor() {
   isProfileEditorOpen.value = false;
   profileError.value = "";
+  croppedAvatarBlob.value = null;
+  releaseCroppedPreview();
+  clearAvatarImage.value = false;
 }
 
 async function saveProfile() {
@@ -95,11 +224,20 @@ async function saveProfile() {
   isSavingProfile.value = true;
   profileError.value = "";
   try {
+    let avatarUrl = clearAvatarImage.value ? null : profileAvatarUrl.value;
+    if (croppedAvatarBlob.value) {
+      avatarUrl = await authStore.uploadAvatar(croppedAvatarBlob.value);
+    }
     await authStore.updateProfile({
       displayName: nextName,
       avatarEmoji: profileAvatarEmoji.value,
+      avatarUrl,
     });
+    profileAvatarUrl.value = avatarUrl || "";
     isProfileEditorOpen.value = false;
+    croppedAvatarBlob.value = null;
+    releaseCroppedPreview();
+    clearAvatarImage.value = false;
     if (ledgerStore.activeLedgerId)
       await loadDrawerMembers(ledgerStore.activeLedgerId);
   } catch (error) {
@@ -108,6 +246,12 @@ async function saveProfile() {
     isSavingProfile.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  releaseCropper();
+  releaseCropSource();
+  releaseCroppedPreview();
+});
 
 watch(
   () => route.fullPath,
@@ -245,9 +389,14 @@ onMounted(() => ledgerStore.fetchLedgers());
         </div>
 
         <div class="drawer-profile">
-          <span class="drawer-avatar" aria-hidden="true">{{
-            profileAvatar
-          }}</span>
+          <span class="drawer-avatar" aria-hidden="true">
+            <img
+              v-if="visibleProfileAvatarUrl"
+              :src="visibleProfileAvatarUrl"
+              alt=""
+            />
+            <template v-else>{{ profileAvatar }}</template>
+          </span>
           <span class="drawer-profile-copy">
             <strong>{{ displayName }}</strong>
             <small>{{ authStore.user?.email }}</small>
@@ -289,7 +438,37 @@ onMounted(() => ledgerStore.fetchLedgers());
             />
           </label>
           <fieldset class="profile-avatar-picker">
-            <legend>選擇 Emoji 頭像</legend>
+            <legend>個人頭像</legend>
+            <div class="profile-photo-actions">
+              <button
+                class="profile-photo-upload"
+                type="button"
+                @click="avatarFileInput?.click()"
+              >
+                上傳圖片並裁切
+              </button>
+              <button
+                v-if="visibleProfileAvatarUrl"
+                class="profile-avatar-reset"
+                type="button"
+                @click="resetAvatarImage"
+              >
+                改用 Emoji
+              </button>
+              <input
+                ref="avatarFileInput"
+                class="profile-photo-input"
+                type="file"
+                accept="image/*"
+                aria-label="上傳個人頭像圖片"
+                @change="handleAvatarSelection"
+              />
+            </div>
+            <div v-if="visibleProfileAvatarUrl" class="profile-photo-preview">
+              <img :src="visibleProfileAvatarUrl" alt="裁切後的頭像預覽" />
+              <span>儲存後會套用此圖片</span>
+            </div>
+            <p class="profile-emoji-legend">或選擇 Emoji 頭像</p>
             <div class="profile-avatar-options">
               <button
                 v-for="emoji in avatarChoices"
@@ -299,7 +478,7 @@ onMounted(() => ledgerStore.fetchLedgers());
                 type="button"
                 :aria-label="`選擇 ${emoji} 頭像`"
                 :aria-pressed="profileAvatarEmoji === emoji"
-                @click="profileAvatarEmoji = emoji"
+                @click="chooseAvatarEmoji(emoji)"
               >
                 {{ emoji }}
               </button>
@@ -307,7 +486,7 @@ onMounted(() => ledgerStore.fetchLedgers());
             <button
               class="profile-avatar-reset"
               type="button"
-              @click="profileAvatarEmoji = ''"
+              @click="resetAvatarImage"
             >
               重設為名稱首字
             </button>
@@ -323,6 +502,58 @@ onMounted(() => ledgerStore.fetchLedgers());
             {{ isSavingProfile ? "儲存中…" : "儲存變更" }}
           </button>
         </form>
+
+        <Teleport to="body">
+          <div
+            v-if="isCropDialogOpen"
+            class="avatar-crop-backdrop"
+            @click.self="closeCropDialog"
+          >
+            <section
+              class="avatar-crop-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="avatar-crop-title"
+            >
+              <header class="avatar-crop-header">
+                <h2 id="avatar-crop-title">裁切頭像</h2>
+                <button
+                  class="avatar-crop-close"
+                  type="button"
+                  aria-label="關閉裁切視窗"
+                  @click="closeCropDialog"
+                >
+                  <X :size="18" />
+                </button>
+              </header>
+              <p class="avatar-crop-hint">拖曳圖片調整顯示範圍，可縮放圖片。</p>
+              <div class="avatar-crop-image-wrap">
+                <img
+                  ref="cropImageElement"
+                  :src="cropSourceUrl"
+                  alt="正在裁切的頭像圖片"
+                />
+              </div>
+              <footer class="avatar-crop-actions">
+                <button
+                  class="avatar-crop-cancel"
+                  type="button"
+                  @click="closeCropDialog"
+                >
+                  取消
+                </button>
+                <button
+                  class="avatar-crop-apply"
+                  type="button"
+                  :disabled="!cropper || isApplyingCrop"
+                  @click="applyAvatarCrop"
+                >
+                  {{ isApplyingCrop ? "處理中…" : "套用裁切" }}
+                </button>
+              </footer>
+            </section>
+          </div>
+        </Teleport>
 
         <p class="drawer-section-label">帳本資訊</p>
         <div class="drawer-members-heading">
@@ -353,9 +584,10 @@ onMounted(() => ledgerStore.fetchLedgers());
             :key="member.user_id"
             class="drawer-member-row"
           >
-            <span class="drawer-member-avatar" aria-hidden="true">{{
-              drawerMemberAvatar(member)
-            }}</span>
+            <span class="drawer-member-avatar" aria-hidden="true">
+              <img v-if="member.avatar_url" :src="member.avatar_url" alt="" />
+              <template v-else>{{ drawerMemberAvatar(member) }}</template>
+            </span>
             <span class="drawer-member-copy">
               <strong>{{ drawerMemberName(member) }}</strong>
               <small>{{ member.email }}</small>

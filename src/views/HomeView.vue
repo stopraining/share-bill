@@ -183,6 +183,7 @@ watch(
   [
     () => authStore.user?.user_metadata?.display_name,
     () => authStore.user?.user_metadata?.avatar_emoji,
+    () => authStore.user?.user_metadata?.avatar_url,
   ],
   () => loadMembers(ledgerStore.activeLedgerId),
 );
