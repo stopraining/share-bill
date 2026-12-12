@@ -99,6 +99,16 @@ export const useLedgerStore = defineStore("ledgers", () => {
     return data;
   }
 
+  async function removeMember(ledgerId, userId) {
+    if (!supabase) throw new Error("尚未連線 Supabase。");
+    const { data, error } = await supabase.rpc("remove_ledger_member", {
+      p_ledger_id: ledgerId,
+      p_user_id: userId,
+    });
+    if (error) throw error;
+    return data;
+  }
+
   async function deleteLedger(ledgerId) {
     if (!supabase) throw new Error("尚未連線 Supabase。");
     const ledger = ledgers.value.find((item) => item.id === ledgerId);
@@ -133,6 +143,7 @@ export const useLedgerStore = defineStore("ledgers", () => {
     renameLedger,
     acceptInvitation,
     inviteMember,
+    removeMember,
     deleteLedger,
   };
 });

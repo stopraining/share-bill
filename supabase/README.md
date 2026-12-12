@@ -6,6 +6,8 @@
 
 若帳本 schema 已部署，欲啟用「修改帳本名稱」，請執行 `ledger_rename_migration.sql`。只有帳本擁有者可以修改名稱，且名稱長度為 1 至 80 個字。
 
+若帳本 schema 已部署，欲啟用「移除帳本成員」，請執行 `member_removal_migration.sql`。只有帳本擁有者可以移除其他成員；若該成員仍參與未結算費用，或帳本有進行中的結算，資料庫會拒絕移除，以保留結算資料完整性。
+
 已部署支出表的專案若要啟用「選擇付款人及分攤成員」，請再執行 `expense_splits_migration.sql`，建立原子化的 `create_ledger_expense` RPC。它會驗證付款人與所有分攤者屬於該帳本，並在同一個交易中新增支出和分攤資料。
 
 若要啟用費用編輯，還需要執行 `expense_edit_migration.sql`。它建立 `update_ledger_expense` RPC，在同一交易中更新費用及分攤資料；只有建立該費用的使用者可以編輯或刪除。資料表的 RLS 會拒絕其他成員的直接編輯/刪除請求。

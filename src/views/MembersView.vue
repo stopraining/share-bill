@@ -1,6 +1,6 @@
 <script setup>
-import { CirclePlus, RefreshCw, UsersRound } from "lucide-vue-next";
-import { onMounted, ref, watch } from "vue";
+import { CirclePlus, RefreshCw, Trash2, UsersRound } from "lucide-vue-next";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../stores/auth";
@@ -11,7 +11,11 @@ const ledgerStore = useLedgerStore();
 const members = ref([]);
 const isLoadingMembers = ref(false);
 const membersError = ref("");
+const removingMemberId = ref("");
 let memberRequestId = 0;
+const isLedgerOwner = computed(
+  () => ledgerStore.activeLedger?.owner_id === authStore.user?.id,
+);
 
 const roleName = (role) =>
   ({
@@ -55,6 +59,40 @@ async function loadMembers() {
     }
   } finally {
     if (requestId === memberRequestId) isLoadingMembers.value = false;
+  }
+}
+
+async function removeMember(member) {
+  const ledger = ledgerStore.activeLedger;
+  if (
+    !ledger ||
+    !isLedgerOwner.value ||
+    member.user_id === ledger.owner_id ||
+    member.user_id === authStore.user?.id
+  ) {
+    return;
+  }
+
+  const memberName = member.display_name || member.email || "這位成員";
+  const confirmed = window.confirm(
+    `確定要將「${memberName}」移出「${ledger.name}」嗎？對方將立即失去此帳本的存取權。`,
+  );
+  if (!confirmed || removingMemberId.value) return;
+
+  removingMemberId.value = member.user_id;
+  membersError.value = "";
+  try {
+    await ledgerStore.removeMember(ledger.id, member.user_id);
+    await loadMembers();
+  } catch (error) {
+    const details = [error.message, error.details, error.hint]
+      .filter(Boolean)
+      .join(" ");
+    membersError.value = /remove_ledger_member|PGRST202/i.test(details)
+      ? "資料庫尚未啟用移除成員功能，請在 Supabase SQL Editor 執行 supabase/member_removal_migration.sql。"
+      : error.message || "移除成員失敗。";
+  } finally {
+    removingMemberId.value = "";
   }
 }
 
@@ -145,6 +183,21 @@ onMounted(async () => {
         <span class="status-pill">{{
           member.user_id === authStore.user?.id ? "你" : roleName(member.role)
         }}</span>
+        <button
+          v-if="
+            isLedgerOwner &&
+            member.user_id !== ledgerStore.activeLedger?.owner_id &&
+            member.user_id !== authStore.user?.id
+          "
+          class="remove-member-button"
+          type="button"
+          :disabled="Boolean(removingMemberId)"
+          :aria-label="`移除${member.display_name || member.email}`"
+          @click="removeMember(member)"
+        >
+          <Trash2 :size="15" />
+          {{ removingMemberId === member.user_id ? "移除中…" : "移除" }}
+        </button>
       </article>
     </div>
 
@@ -225,6 +278,23 @@ onMounted(async () => {
   background: #e8f1e9;
   font-size: 19px;
   font-weight: 700;
+}
+
+.remove-member-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 8px;
+  border: 1px solid #f0d7d2;
+  border-radius: 9px;
+  color: #a23d30;
+  background: #fff8f6;
+  font-size: 11px;
+}
+
+.remove-member-button:disabled {
+  opacity: 0.55;
 }
 
 .spinning {
