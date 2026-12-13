@@ -34,6 +34,8 @@ const settlementExpenseSnapshots = ref([]);
 const accountedExpenseIds = ref(new Set());
 const settlementError = ref("");
 const shareActionMessage = ref("");
+const historyCopyMessage = ref("");
+const copiedHistorySettlementId = ref("");
 const isStartingSettlement = ref(false);
 const isCancelingSettlement = ref(false);
 const updatingTransferId = ref("");
@@ -60,9 +62,14 @@ const currency = computed(() => {
 const memberMap = computed(
   () => new Map(members.value.map((member) => [member.user_id, member])),
 );
-const memberName = (userId) => {
+const memberName = (userId, fallbackName = "") => {
   const member = memberMap.value.get(userId);
-  return member?.display_name || member?.email?.split("@")[0] || "帳本成員";
+  return (
+    member?.display_name ||
+    member?.email?.split("@")[0] ||
+    fallbackName ||
+    "帳本成員"
+  );
 };
 const memberAvatar = (userId) => {
   const member = memberMap.value.get(userId);
@@ -186,10 +193,9 @@ const shareTransfers = computed(() =>
         status: "pending",
       })),
 );
-const shareText = computed(() => {
-  // const ledgerName = ledgerStore.activeLedger?.name || "帳本結算";
+function buildSettlementText(expensesToShare, transfersToShare) {
   const lines = ["記帳："];
-  const advances = shareExpenses.value.filter(
+  const advances = expensesToShare.filter(
     (expense) =>
       expense.payerUserId &&
       expense.splits?.length &&
@@ -200,7 +206,7 @@ const shareText = computed(() => {
     members.value.map((member) => [member.user_id, []]),
   );
 
-  for (const expense of shareExpenses.value) {
+  for (const expense of expensesToShare) {
     if (advanceIds.has(expense.id)) continue;
     if (!expenseGroups.has(expense.payerUserId)) {
       expenseGroups.set(expense.payerUserId, []);
@@ -210,11 +216,9 @@ const shareText = computed(() => {
 
   for (const [userId, memberExpenses] of expenseGroups) {
     if (!memberExpenses.length) continue;
-    lines.push("", `${memberName(userId)}：`);
+    lines.push("", `${memberName(userId, memberExpenses[0].payerName)}：`);
     for (const expense of [...memberExpenses].reverse()) {
-      lines.push(
-        `${expense.title} ${currency.value.format(expense.amount)} \n`,
-      );
+      lines.push(`${expense.title} ${currency.value.format(expense.amount)}`);
     }
   }
 
@@ -225,21 +229,21 @@ const shareText = computed(() => {
         .map((split) => memberName(split.userId))
         .join("、");
       lines.push(
-        `${memberName(expense.payerUserId)} 幫 ${recipients} 出 ${expense.title} ${currency.value.format(expense.amount)}`,
+        `${memberName(expense.payerUserId, expense.payerName)} 幫 ${recipients} 出 ${expense.title} ${currency.value.format(expense.amount)}`,
       );
     }
   }
 
   const average = members.value.length
-    ? shareExpenses.value
+    ? expensesToShare
         .filter((expense) => !advanceIds.has(expense.id))
         .reduce((sum, expense) => sum + expense.amount, 0) /
       members.value.length
     : 0;
   lines.push("", `平均一人 ${currency.value.format(average)}`, "");
 
-  if (shareTransfers.value.length) {
-    for (const transfer of shareTransfers.value) {
+  if (transfersToShare.length) {
+    for (const transfer of transfersToShare) {
       const statusLabel =
         transfer.status === "confirmed"
           ? "已確認"
@@ -247,7 +251,7 @@ const shareText = computed(() => {
             ? "已匯款，待確認"
             : "待匯款";
       lines.push(
-        `${memberName(transfer.fromUserId)} 給 ${memberName(transfer.toUserId)} ${currency.value.format(transfer.amount)}（${statusLabel}）`,
+        `${memberName(transfer.fromUserId, transfer.fromName)} 給 ${memberName(transfer.toUserId, transfer.toName)} ${currency.value.format(transfer.amount)}（${statusLabel}）`,
       );
     }
   } else {
@@ -255,7 +259,10 @@ const shareText = computed(() => {
   }
 
   return lines.join("\n");
-});
+}
+const shareText = computed(() =>
+  buildSettlementText(shareExpenses.value, shareTransfers.value),
+);
 const canShareSettlement = computed(
   () => shareExpenses.value.length > 0 || shareTransfers.value.length > 0,
 );
@@ -365,7 +372,7 @@ async function loadLedgerData() {
         supabase
           .from("settlement_expenses")
           .select(
-            "settlement_id, expense_id, expenses(title, amount, category, expense_splits(user_id, amount))",
+            "settlement_id, expense_id, expenses(title, amount, category, paid_by, payer_name, expense_splits(user_id, amount))",
           ),
       ]);
     if (memberResult.error) throw memberResult.error;
@@ -488,6 +495,62 @@ async function copySettlementSummary() {
     shareActionMessage.value = "結算明細已複製。";
   } catch (error) {
     shareActionMessage.value = error.message || "複製失敗，請稍後再試。";
+  }
+}
+
+async function copyHistoricalSettlement(settlement) {
+  historyCopyMessage.value = "";
+  copiedHistorySettlementId.value = "";
+
+  const expenseRows = settlementExpenseSnapshots.value.filter(
+    (row) => row.settlement_id === settlement.id,
+  );
+  const transferRows = settlementTransfers.value.filter(
+    (transfer) => transfer.settlement_id === settlement.id,
+  );
+  const historicalExpenses = expenseRows
+    .filter((row) => row.expenses)
+    .map((row) => ({
+      id: row.expense_id,
+      title: row.expenses.title || "費用紀錄",
+      amount: Number(row.expenses.amount) || 0,
+      payerUserId: row.expenses.paid_by,
+      payerName: row.expenses.payer_name || "",
+      splits: (row.expenses.expense_splits || []).map((split) => ({
+        userId: split.user_id,
+        amount: Number(split.amount) || 0,
+      })),
+    }));
+  const historicalTransfers = transferRows.map((transfer) => ({
+    fromUserId: transfer.payer_id,
+    toUserId: transfer.payee_id,
+    amount: Number(transfer.amount),
+    status: transfer.status,
+  }));
+  const summaryText = buildSettlementText(
+    historicalExpenses,
+    historicalTransfers,
+  );
+
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(summaryText);
+    } else {
+      const textArea = document.createElement("textarea");
+      textArea.value = summaryText;
+      textArea.setAttribute("readonly", "");
+      textArea.style.position = "fixed";
+      textArea.style.opacity = "0";
+      document.body.append(textArea);
+      textArea.select();
+      const copied = document.execCommand("copy");
+      textArea.remove();
+      if (!copied) throw new Error("瀏覽器無法複製文字。");
+    }
+    copiedHistorySettlementId.value = settlement.id;
+    historyCopyMessage.value = "過往結算明細已複製。";
+  } catch (error) {
+    historyCopyMessage.value = error.message || "複製失敗，請稍後再試。";
   }
 }
 
@@ -1034,6 +1097,31 @@ onMounted(loadLedgerData);
               完成於
               {{ formatDate(settlement.completed_at || settlement.started_at) }}
             </p>
+            <div class="settlement-history-copy-row">
+              <button
+                class="settlement-history-copy"
+                type="button"
+                @click="copyHistoricalSettlement(settlement)"
+              >
+                <Check
+                  v-if="copiedHistorySettlementId === settlement.id"
+                  :size="14"
+                />
+                <Copy v-else :size="14" />
+                {{
+                  copiedHistorySettlementId === settlement.id
+                    ? "已複製"
+                    : "複製結算明細"
+                }}
+              </button>
+              <span
+                v-if="historyCopyMessage"
+                class="settlement-history-copy-message"
+                role="status"
+              >
+                {{ historyCopyMessage }}
+              </span>
+            </div>
             <details
               v-if="authStore.user?.id"
               class="personal-expenses-disclosure history-personal-expenses"

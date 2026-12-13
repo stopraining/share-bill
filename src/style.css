@@ -1269,6 +1269,29 @@ h2 {
   color: var(--muted);
   font-size: 10px;
 }
+.settlement-history-copy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settlement-history-copy {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--green);
+  background: #fff;
+  font-size: 10px;
+  font-weight: 650;
+}
+.settlement-history-copy-message {
+  color: var(--muted);
+  font-size: 10px;
+}
 .history-personal-expenses .personal-expenses-summary {
   min-height: 44px;
   margin: 0;
